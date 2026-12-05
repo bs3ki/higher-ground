@@ -1,0 +1,803 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Higher Ground Land Map</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+/* VOICE: practical field tool for a family land search, calm and direct
+   IDEA: a surveyor's field book clipped beside a plat map
+   PICTURE: the satellite map itself; parcel lines in yellow, the chosen tract in survey-tape orange
+   COLOUR and TYPE: pine-green bar, paper panel, survey orange accent; Barlow + Barlow Condensed figures
+   LAYOUT: header bar, map left, field-book panel right; stacked map-over-panel on phones */
+:root{color-scheme:light dark;
+ --bg:light-dark(#f6f3ec,#111714);--panel:light-dark(#fbf9f4,#161e1a);--ink:light-dark(#1b2420,#e6ece7);--mute:light-dark(#5b6861,#a2b2a8);
+ --line:light-dark(#ddd6c8,#2b3631);--pine:#1f3d2d;--flag:#e8571a;--ok:light-dark(#1d7346,#62d394);--warn:light-dark(#ad3f08,#ff9d60);
+ --chip:light-dark(#efe9dc,#202a25);--field:light-dark(#fff,#0f1512)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15.5px/1.5 Barlow,system-ui,sans-serif;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--flag);outline-offset:2px}
+a{color:inherit}
+.top{min-height:60px;display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--pine);color:#fff}
+.brand{display:flex;flex-direction:column;line-height:1.05;margin-right:4px}
+.brand b{font:700 22px 'Barlow Condensed',sans-serif;letter-spacing:.2px}
+.brand span{font-size:12.5px;opacity:.75}
+form.search{flex:1;display:flex;max-width:520px}
+.search input{flex:1;height:42px;border:0;border-radius:8px 0 0 8px;padding:0 12px;font-size:16px;background:#fff;color:#1b2420}
+.search button{height:42px;border:0;border-radius:0 8px 8px 0;padding:0 16px;background:var(--flag);color:#fff;font-weight:600}
+.tbtn{height:42px;border:1px solid rgba(255,255,255,.35);background:transparent;color:#fff;border-radius:8px;padding:0 12px;font-weight:600;white-space:nowrap}
+.tbtn[aria-pressed=true]{background:#fff;color:var(--pine)}
+.app{display:grid;grid-template-columns:minmax(0,1fr) 420px;height:calc(100% - 60px)}
+#mapwrap{position:relative}
+#map{position:absolute;inset:0;background:#cdd6cc}
+#panel{background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.tabs{display:flex;border-bottom:1px solid var(--line);flex:none}
+.tabs button{flex:1;height:48px;border:0;background:none;font-weight:600;color:var(--mute);border-bottom:3px solid transparent}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--flag)}
+.pane{flex:1;overflow:auto;padding:18px 18px 40px}
+.pane[hidden]{display:none}
+h2{font:700 38px/1.05 'Barlow Condensed',sans-serif;margin:2px 0 4px}
+h3{font:700 19px/1.2 'Barlow Condensed',sans-serif;margin:0 0 6px;letter-spacing:.2px}
+.kicker{color:var(--mute);font-weight:600;font-size:14px}
+.addr{margin:0;color:var(--mute)}
+.muted{color:var(--mute)}
+.small{font-size:13.5px}
+.chips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:14px 0}
+.chip{background:var(--chip);border-radius:10px;padding:9px 11px;border-left:5px solid var(--line)}
+.chip b{display:block;font:700 20px/1.1 'Barlow Condensed',sans-serif}
+.chip span{font-size:13px;color:var(--mute)}
+.chip.ok{border-left-color:var(--ok)}.chip.ok i{color:var(--ok)}
+.chip.flag{border-left-color:var(--warn)}.chip.flag i{color:var(--warn)}
+.chip i{font-style:normal;font-weight:700;font-size:12.5px;float:right}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px}
+.btn{min-height:44px;border:1px solid var(--line);background:var(--field);border-radius:9px;padding:0 14px;font-weight:600;display:inline-flex;align-items:center;gap:6px;text-decoration:none}
+.btn.pri{background:var(--flag);border-color:var(--flag);color:#fff}
+.btn.full{width:100%;justify-content:center}
+.blk{border-top:1px solid var(--line);padding:14px 0}
+.blk p{margin:0 0 6px}
+.note{font-size:13.5px;color:var(--mute)}
+.wait{color:var(--mute);font-style:italic}
+.kv{width:100%;border-collapse:collapse;font-size:14.5px}
+.kv td{padding:5px 0;border-bottom:1px solid var(--line);vertical-align:top}
+.kv td:first-child{color:var(--mute);width:42%;padding-right:10px}
+.links{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-weight:600;font-size:14.5px}
+.towns{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 18px}
+.towns button{min-height:38px;border:1px solid var(--line);background:var(--field);border-radius:20px;padding:0 13px;font-weight:600;font-size:14px}
+.empty ol{padding-left:20px;margin:8px 0}
+.empty li{margin-bottom:6px}
+label.f{display:block;font-weight:600;font-size:14px;margin-bottom:10px}
+label.f input,label.f select{display:block;width:100%;height:44px;margin-top:4px;border:1px solid var(--line);border-radius:8px;padding:0 10px;font-size:16px;background:var(--field)}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.check{display:flex;gap:9px;align-items:center;min-height:40px;font-weight:500}
+.check input{width:20px;height:20px;accent-color:var(--flag)}
+.res{display:grid;grid-template-columns:76px minmax(0,1fr);gap:10px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:none;padding:10px 2px}
+.res:hover{background:var(--chip)}
+.res b{font:700 24px/1 'Barlow Condensed',sans-serif}
+.res b small{display:block;font:500 12px Barlow;color:var(--mute)}
+.res span{display:block;font-size:14px}
+.tbl{width:100%;border-collapse:collapse;font-size:14px}
+.tbl th{text-align:left;color:var(--mute);font-weight:600;border-bottom:1px solid var(--line);padding:6px 4px}
+.tbl td{border-bottom:1px solid var(--line);padding:7px 4px;white-space:nowrap}
+.tbl td.n,.tbl th.n{text-align:right}
+.tbl tr[data-oid]{cursor:pointer}.tbl tr[data-oid]:hover{background:var(--chip)}
+.scroll{overflow-x:auto}
+.stat{display:flex;gap:18px;margin:10px 0 14px}
+.stat div b{display:block;font:700 30px/1 'Barlow Condensed',sans-serif}
+.stat div span{font-size:13px;color:var(--mute)}
+.card{border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px;background:var(--field)}
+.card .ct{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.card .ct b{font:700 20px/1.15 'Barlow Condensed',sans-serif}
+.card .ct span{font-size:13.5px;color:var(--mute);white-space:nowrap}
+.card .cm{font-size:14px;margin:4px 0 8px}
+.card textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:8px;padding:8px;font-size:15px;background:var(--panel);resize:vertical}
+.card .cb{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.card .cb button{min-height:40px;border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:0 11px;font-weight:600;font-size:14px}
+.ppa{font-size:14px;margin:-2px 0 8px}
+.over{color:var(--warn);font-weight:600}
+.pop{position:absolute;z-index:1000;top:12px;right:12px;width:290px;max-height:calc(100% - 24px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.pop[hidden]{display:none}
+.pop h3{margin-bottom:4px}
+.pop hr{border:0;border-top:1px solid var(--line);margin:10px 0}
+.leg{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mute);margin:2px 0 2px 29px}
+.sw{width:16px;height:12px;border-radius:2px;flex:none}
+.drawbar{position:absolute;z-index:1000;left:50%;transform:translateX(-50%);bottom:18px;background:var(--panel);border-radius:12px;padding:10px 12px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;box-shadow:0 10px 30px rgba(0,0,0,.3);max-width:calc(100% - 24px)}
+.drawbar[hidden]{display:none}
+.drawbar span{font-weight:600;font-size:14.5px;margin-right:4px}
+.modal{position:fixed;inset:0;z-index:2000;background:rgba(10,20,15,.5);display:grid;place-items:center;padding:16px}
+.modal[hidden]{display:none}
+.modal .box{background:var(--panel);border-radius:14px;padding:20px;width:min(440px,100%);max-height:90vh;overflow:auto}
+.modal textarea{width:100%;min-height:200px;font-size:14px;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--field)}
+.toast{position:fixed;z-index:3000;left:50%;bottom:24px;transform:translateX(-50%);background:#1b2420;color:#fff;padding:10px 16px;border-radius:10px;font-weight:600;opacity:0;pointer-events:none;transition:opacity .2s}
+.toast.on{opacity:1}
+.leaflet-container{font:inherit}
+.hg-tip{font-weight:600}
+@media(prefers-reduced-motion:reduce){.toast{transition:none}}
+@media(max-width:760px){
+ body{overflow:auto}.top{flex-wrap:wrap}.brand span{display:none}
+ form.search{order:3;flex-basis:100%;max-width:none}
+ .app{grid-template-columns:1fr;height:auto}#mapwrap{height:58vh}
+ #panel{border-left:0;border-top:1px solid var(--line)}.pane{overflow:visible}
+ .pop{left:12px;right:12px;width:auto}
+}
+</style>
+</head>
+<body>
+<header class="top">
+ <div class="brand"><b>Higher Ground</b><span>Northshore land map</span></div>
+ <form class="search" id="searchForm" role="search">
+  <input id="q" type="search" placeholder="Address, town, or lat, long" aria-label="Search address or coordinates" autocomplete="off">
+  <button type="submit">Go</button>
+ </form>
+ <button class="tbtn" id="bLayers" aria-pressed="false">Layers</button>
+ <button class="tbtn" id="bDraw" aria-pressed="false">Draw tract</button>
+ <button class="tbtn" id="bCrit">Criteria</button>
+</header>
+
+<main class="app">
+ <div id="mapwrap">
+  <div id="map" aria-label="Map"></div>
+  <div class="pop" id="layers" hidden>
+   <h3>Base map</h3>
+   <div id="baseList"></div>
+   <hr>
+   <h3>Overlays</h3>
+   <div id="ovList"></div>
+   <p class="note" style="margin:10px 0 0">Some layers only draw when you zoom in close. Flood and elevation layers come straight from FEMA and USGS, so they can be slow.</p>
+  </div>
+  <div class="drawbar" id="drawbar" hidden>
+   <span id="drawMsg">Click the corners of the tract</span>
+   <button class="btn" id="dUndo">Undo</button>
+   <button class="btn pri" id="dDone">Finish</button>
+   <button class="btn" id="dCancel">Cancel</button>
+  </div>
+ </div>
+
+ <aside id="panel">
+  <div class="tabs" role="tablist">
+   <button role="tab" data-t="report" aria-selected="true">Report</button>
+   <button role="tab" data-t="find" aria-selected="false">Find tracts</button>
+   <button role="tab" data-t="sales" aria-selected="false">Sales</button>
+   <button role="tab" data-t="saved" aria-selected="false">Saved (<span id="nSaved">0</span>)</button>
+  </div>
+
+  <section class="pane" id="p-report"></section>
+
+  <section class="pane" id="p-find" hidden>
+   <h3>Find tracts in this map view</h3>
+   <p class="note">Searches St. Tammany and Tangipahoa parcel records for tracts in your size range. Zoom to roughly one town first.</p>
+   <label class="check"><input type="checkbox" id="fSmall"> Include 5-acre tracts and up (to combine neighbors)</label>
+   <button class="btn pri full" id="bFind">Search this view</button>
+   <p class="note" id="findMsg" style="margin-top:10px"></p>
+   <div id="findList"></div>
+  </section>
+
+  <section class="pane" id="p-sales" hidden>
+   <h3>Recent land sales in this view</h3>
+   <p class="note">From Tangipahoa Parish assessor records (St. Tammany and Washington don't publish sale prices in their map data).</p>
+   <div class="row2">
+    <label class="f">Sold within<select id="sYears"><option value="1">1 year</option><option value="2">2 years</option><option value="3" selected>3 years</option><option value="5">5 years</option></select></label>
+    <label class="f">Minimum size<select id="sMin"><option value="1">1 acre</option><option value="3" selected>3 acres</option><option value="5">5 acres</option><option value="10">10 acres</option></select></label>
+   </div>
+   <button class="btn pri full" id="bSales">Find sales</button>
+   <p class="note" id="salesMsg" style="margin-top:10px"></p>
+   <div id="salesOut"></div>
+  </section>
+
+  <section class="pane" id="p-saved" hidden>
+   <div class="actions">
+    <button class="btn" id="bCsv">Download spreadsheet</button>
+    <button class="btn" id="bExport">Share file</button>
+    <label class="btn" for="importFile">Import file</label>
+    <input type="file" id="importFile" accept=".json,application/json" hidden>
+   </div>
+   <p class="note">Saved tracts live in this browser. Use Share file to send your list to family, and Import file to load theirs.</p>
+   <div id="savedList"></div>
+  </section>
+ </aside>
+</main>
+
+<div class="modal" id="critModal" hidden>
+ <div class="box" role="dialog" aria-modal="true" aria-labelledby="critTitle">
+  <h3 id="critTitle">Screening criteria</h3>
+  <p class="note">Every report is checked against these. Change them after the family meeting.</p>
+  <div class="row2">
+   <label class="f">Min acres<input id="cMinAc" type="number" inputmode="decimal" min="0"></label>
+   <label class="f">Max acres<input id="cMaxAc" type="number" inputmode="decimal" min="0"></label>
+  </div>
+  <label class="f">Max price (total)<input id="cMaxPrice" type="number" inputmode="numeric" min="0" step="5000"></label>
+  <label class="f">Max share of tract in 100-yr flood zone (%)<input id="cMaxFlood" type="number" inputmode="numeric" min="0" max="100"></label>
+  <label class="f">Highest ground at least (ft)<input id="cMinElev" type="number" inputmode="numeric"></label>
+  <label class="f">Max share mapped as wetlands (%)<input id="cMaxWet" type="number" inputmode="numeric" min="0" max="100"></label>
+  <div class="actions"><button class="btn pri" id="cSave">Save</button><button class="btn" id="cReset">Reset</button><button class="btn" id="cClose">Cancel</button></div>
+ </div>
+</div>
+
+<div class="modal" id="copyModal" hidden>
+ <div class="box"><h3>Copy this summary</h3><textarea id="copyText" readonly></textarea><div class="actions" style="margin-top:10px"><button class="btn" id="copyClose">Close</button></div></div>
+</div>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/esri-leaflet@3.0.12/dist/esri-leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@turf/turf@6.5.0/turf.min.js"></script>
+<script>
+{
+/* ---------- helpers ---------- */
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num=v=>{const n=Number(String(v??'').replace(/[^0-9.\-]/g,''));return v==null||v===''||isNaN(n)?null:n};
+const fmt=(n,d=0)=>n==null||isNaN(n)?'—':Number(n).toLocaleString('en-US',{maximumFractionDigits:d,minimumFractionDigits:d});
+const money=n=>n==null||isNaN(n)?'—':'$'+Math.round(n).toLocaleString('en-US');
+const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){toast('Could not save in this browser')}}};
+function toDate(v){if(v==null||v==='')return null;if(typeof v==='number')return new Date(v);const s=String(v);if(/^\d{8}$/.test(s))return new Date(+s.slice(0,4),+s.slice(4,6)-1,+s.slice(6));const d=new Date(s);return isNaN(d)?null:d}
+const fmtDate=d=>d?d.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'';
+let toastT;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),2600)}
+const ACRE=4046.8564;
+const acresOf=f=>f.geometry&&f.geometry.type!=='Point'?turf.area(f)/ACRE:null;
+
+/* ---------- data sources ---------- */
+const SRC=[
+ {key:'stp',parish:'St. Tammany',url:'https://services6.arcgis.com/qTudxJc3aZ26vKe6/arcgis/rest/services/STP_Parcels_2025/FeatureServer/0',area:'Shape__Area'},
+ {key:'tangi',parish:'Tangipahoa',url:'https://tangis.tangipahoa.org/server/rest/services/Cadastral/TaxParcelAssessment_A/MapServer/0',area:'Shape.STArea()'}
+];
+const FEMA='https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer';
+const FEMA_PRE='https://hazards.fema.gov/arcgis/rest/services/PrelimPending/Prelim_NFHL/MapServer';
+const FLOOD_SRC=[{key:'eff',name:'effective',url:FEMA+'/28'},{key:'pre',name:'preliminary',url:FEMA_PRE+'/21'}];
+const NWI='https://fwspublicservices.wim.usgs.gov/wetlandsmapservice/rest/services/Wetlands/MapServer';
+const DEP='https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer';
+const EPQS='https://epqs.nationalmap.gov/v1/json';
+const SDA='https://SDMDataAccess.sc.egov.usda.gov/Tabular/post.rest';
+const GEO='https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates';
+const TILE='https://server.arcgisonline.com/ArcGIS/rest/services/';
+const TOWNS=[['Covington',30.4755,-90.1009],['Abita Springs',30.4785,-90.0376],['Folsom',30.6335,-90.1887],['Bush',30.6160,-89.8990],['Loranger',30.5810,-90.3470],['Tickfaw',30.5763,-90.4826],['Amite',30.7266,-90.5087],['Franklinton',30.8474,-90.1554]];
+
+const DEF={minAc:10,maxAc:50,maxPrice:500000,maxFlood:10,minElev:25,maxWet:25};
+let crit=Object.assign({},DEF,store.get('hg.crit',{}));
+let saved=store.get('hg.saved',[]);
+
+async function getJSON(url,opt={},ms=20000){
+ const c=new AbortController();const t=setTimeout(()=>c.abort(),ms);
+ try{const r=await fetch(url,{...opt,signal:c.signal});if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();if(j&&j.error)throw new Error(j.error.message||'service error');return j}
+ catch(e){throw new Error(e.name==='AbortError'?'timed out':e.message)}
+ finally{clearTimeout(t)}
+}
+const query=(layer,p,ms)=>getJSON(layer+'/query',{method:'POST',body:new URLSearchParams({f:'json',...p})},ms);
+
+/* Esri JSON <-> GeoJSON */
+function isCW(r){let s=0;for(let i=0;i<r.length-1;i++)s+=(r[i+1][0]-r[i][0])*(r[i+1][1]+r[i][1]);return s>0}
+function esriGeom(g){
+ if(!g)return null;
+ if(g.rings){
+  const outs=[],holes=[];g.rings.forEach(r=>{if(r.length>=4)(isCW(r)?outs:holes).push(r)});
+  if(!outs.length)return holes.length?{type:'MultiPolygon',coordinates:holes.map(r=>[r])}:null;
+  const polys=outs.map(o=>[o]);
+  holes.forEach(h=>{const pt=turf.point(h[0]);const p=polys.find(p=>{try{return turf.booleanPointInPolygon(pt,turf.polygon([p[0]]))}catch(e){return false}});if(p)p.push(h)});
+  return polys.length===1?{type:'Polygon',coordinates:polys[0]}:{type:'MultiPolygon',coordinates:polys};
+ }
+ if('x' in g)return{type:'Point',coordinates:[g.x,g.y]};
+ return null;
+}
+const toFeatures=j=>(j.features||[]).map(f=>({type:'Feature',properties:f.attributes||{},geometry:esriGeom(f.geometry)}));
+function geomParam(f){
+ const g=f.geometry;
+ if(g.type==='Point')return{geometry:JSON.stringify({x:g.coordinates[0],y:g.coordinates[1],spatialReference:{wkid:4326}}),geometryType:'esriGeometryPoint'};
+ let s=f;try{s=turf.simplify(f,{tolerance:0.00002})}catch(e){}
+ try{s=turf.rewind(s,{reverse:true})}catch(e){}
+ const rings=[];(s.geometry.type==='Polygon'?[s.geometry.coordinates]:s.geometry.coordinates).forEach(p=>p.forEach(r=>rings.push(r)));
+ return{geometry:JSON.stringify({rings,spatialReference:{wkid:4326}}),geometryType:'esriGeometryPolygon'};
+}
+function overlapAcres(f,feats){let a=0;for(const g of feats){if(!g.geometry)continue;try{const x=turf.intersect(f,g);if(x)a+=turf.area(x)}catch(e){}}return a/ACRE}
+const center=f=>{try{const c=turf.pointOnFeature(f).geometry.coordinates;return[c[1],c[0]]}catch(e){return null}};
+
+/* ---------- map ---------- */
+const last=store.get('hg.view',null);
+const map=L.map('map',{zoomControl:true}).setView(last?last.c:[30.62,-90.2],last?last.z:10);
+map.createPane('labels');map.getPane('labels').style.zIndex=650;map.getPane('labels').style.pointerEvents='none';
+const BASES={
+ sat:{name:'Satellite',layer:L.tileLayer(TILE+'World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:20,maxNativeZoom:19,attribution:'Imagery: Esri, Maxar, Earthstar Geographics'})},
+ topo:{name:'Topographic',layer:L.tileLayer(TILE+'World_Topo_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:20,maxNativeZoom:19,attribution:'Esri, USGS'})},
+ street:{name:'Streets',layer:L.tileLayer(TILE+'World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:20,maxNativeZoom:19,attribution:'Esri'})}
+};
+const refs=L.layerGroup([
+ L.tileLayer(TILE+'Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',{maxZoom:20,maxNativeZoom:19,pane:'labels'}),
+ L.tileLayer(TILE+'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',{maxZoom:20,maxNativeZoom:19,pane:'labels'})
+]);
+const lowRule={rasterFunction:'Colormap',rasterFunctionArguments:{Colormap:[[1,200,30,30],[2,240,120,30],[3,245,205,60]],
+ Raster:{rasterFunction:'Remap',rasterFunctionArguments:{InputRanges:[-60,3.048,3.048,6.096,6.096,9.144],OutputValues:[1,2,3],AllowUnmatched:false},outputPixelType:'U8'}}};
+const parcelStyle={color:'#ffd23f',weight:1.2,opacity:.9,fillOpacity:0};
+const OV={
+ parcels:{name:'Parcel lines',note:'St. Tammany + Tangipahoa, zoom in close',on:true,layer:L.layerGroup(SRC.map(s=>L.esri.featureLayer({url:s.url,minZoom:15,fields:['OBJECTID'],style:()=>parcelStyle,interactive:false,simplifyFactor:.4,precision:6})))},
+ flood:{name:'FEMA flood zones (official)',note:'Tangipahoa + Washington; zoom in close',on:true,layer:L.esri.dynamicMapLayer({url:FEMA,layers:[28],opacity:.5,f:'image'})},
+ floodPre:{name:'FEMA flood zones (preliminary)',note:'St. Tammany; zoom in close',on:true,layer:L.esri.dynamicMapLayer({url:FEMA_PRE,layers:[21],opacity:.5,f:'image'}),
+  legend:[['#7fd0ff','A / AE — 100-yr, high risk'],['repeating-linear-gradient(45deg,#e33 0 3px,transparent 3px 6px)','Floodway'],['#ffb15e','Shaded X — 500-yr']]},
+ wet:{name:'Wetlands (NWI)',layer:L.esri.dynamicMapLayer({url:NWI,layers:[0],opacity:.6,f:'image'})},
+ low:{name:'Low ground under 30 ft',layer:L.esri.imageMapLayer({url:DEP,format:'png32',opacity:.55,renderingRule:lowRule}),
+  legend:[['rgb(200,30,30)','Under 10 ft'],['rgb(240,120,30)','10 – 20 ft'],['rgb(245,205,60)','20 – 30 ft']]},
+ tint:{name:'Elevation shading',layer:L.esri.imageMapLayer({url:DEP,renderingRule:{rasterFunction:'Hillshade Elevation Tinted'},opacity:.55})},
+ contour:{name:'2-ft contours',note:'zoom in close',layer:L.esri.imageMapLayer({url:DEP,format:'png32',renderingRule:{rasterFunction:'Preset 2ft Contour Interval'},opacity:.9})},
+ refs:{name:'Roads and place names',on:true,layer:refs}
+};
+const layerPrefs=store.get('hg.layers',{});
+let baseKey=layerPrefs.base&&BASES[layerPrefs.base]?layerPrefs.base:'sat';
+BASES[baseKey].layer.addTo(map);
+Object.entries(OV).forEach(([k,o])=>{const on=k in(layerPrefs.ov||{})?layerPrefs.ov[k]:!!o.on;o.active=on;if(on)o.layer.addTo(map)});
+const savedLayer=L.layerGroup().addTo(map);
+const resultsLayer=L.layerGroup().addTo(map);
+const hiLayer=L.layerGroup().addTo(map);
+map.on('moveend',()=>store.set('hg.view',{c:[map.getCenter().lat,map.getCenter().lng],z:map.getZoom()}));
+function saveLayerPrefs(){store.set('hg.layers',{base:baseKey,ov:Object.fromEntries(Object.entries(OV).map(([k,o])=>[k,o.active]))})}
+
+$('#baseList').innerHTML=Object.entries(BASES).map(([k,b])=>`<label class="check"><input type="radio" name="base" value="${k}" ${k===baseKey?'checked':''}> ${b.name}</label>`).join('');
+$('#ovList').innerHTML=Object.entries(OV).map(([k,o])=>`<label class="check"><input type="checkbox" data-ov="${k}" ${o.active?'checked':''}> ${o.name}${o.note?` <span class="note">· ${o.note}</span>`:''}</label>${(o.legend||[]).map(l=>`<div class="leg"><span class="sw" style="background:${l[0]}"></span>${l[1]}</div>`).join('')}`).join('');
+$('#layers').addEventListener('change',e=>{
+ const t=e.target;
+ if(t.name==='base'){map.removeLayer(BASES[baseKey].layer);baseKey=t.value;BASES[baseKey].layer.addTo(map);BASES[baseKey].layer.bringToBack()}
+ if(t.dataset.ov){const o=OV[t.dataset.ov];o.active=t.checked;t.checked?o.layer.addTo(map):map.removeLayer(o.layer)}
+ saveLayerPrefs();
+});
+$('#bLayers').onclick=()=>{const p=$('#layers');p.hidden=!p.hidden;$('#bLayers').setAttribute('aria-pressed',String(!p.hidden))};
+
+/* ---------- tabs ---------- */
+function setTab(t){document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.t===t)));document.querySelectorAll('.pane').forEach(p=>p.hidden=p.id!=='p-'+t)}
+document.querySelector('.tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setTab(b.dataset.t)});
+
+/* ---------- report ---------- */
+let runId=0,cur=null;
+function emptyReport(){
+ $('#p-report').innerHTML=`<div class="empty">
+  <h2>Check any piece of land</h2>
+  <p class="muted">Click a parcel on the map (or search an address) to get a field report: flood zone, ground elevation, wetlands, soil and parcel record, checked against your criteria.</p>
+  <div class="towns">${TOWNS.map((t,i)=>`<button data-town="${i}">${esc(t[0])}</button>`).join('')}</div>
+  <h3>Tips</h3>
+  <ol>
+   <li>Zoom in close to see parcel lines (yellow).</li>
+   <li>Washington Parish doesn't publish free parcel maps. Use <b>Draw tract</b> to outline a listing there.</li>
+   <li>Use <b>Find tracts</b> to list parcels in your acreage range in the current view.</li>
+   <li>Save promising tracts. Add asking price, notes and status, then share the list with family.</li>
+  </ol></div>`;
+}
+$('#p-report').addEventListener('click',e=>{
+ const tw=e.target.closest('[data-town]');if(tw){const t=TOWNS[+tw.dataset.town];map.setView([t[1],t[2]],14);return}
+ const a=e.target.closest('[data-act]');if(!a)return;
+ if(a.dataset.act==='save')saveCurrent();
+ if(a.dataset.act==='copy')copySummary();
+ if(a.dataset.act==='draw')startDraw();
+});
+
+function normalize(src,f){
+ const a=f.properties||{};
+ if(src.key==='stp')return{kind:'parcel',srcKey:'stp',parish:'St. Tammany',id:a.Assessment||a.REID||'',assess:a.Assessment,addr:a.Physical_A||'',owner:'',
+  fields:[['Assessment #',a.Assessment],['Legacy ID',a.LegacyID]]};
+ const mail=[a.taxpayer_addr1,a.taxpayer_addr2,a.taxpayer_addr3].filter(Boolean).join(', ');
+ const sd=toDate(a.transfer_date),sp=num(a.purchase_price);
+ return{kind:'parcel',srcKey:'tangi',parish:'Tangipahoa',id:a.parcel_no||a.ASSESSMENT_NO||'',assess:a.ASSESSMENT_NO,addr:[a.par_address,a.PHYSICAL_PSTLCITY].filter(Boolean).join(', '),
+  owner:a.taxpayer_name||a.primary_owner||'',link:a.LINK,saleDate:sd,salePrice:sp,vacant:a.vacant_lot,
+  fields:[['Owner',a.taxpayer_name],['Mailing address',mail],['Assessment #',a.ASSESSMENT_NO],['Parcel #',a.parcel_no],['Section · Township-Range',[a.section_no,a.town_range].filter(Boolean).join(' · ')],
+   ['Subdivision',[a.subd_name,a.lot_no?'Lot '+a.lot_no:''].filter(Boolean).join(', ')],['Ward',a.ward_no],['Last transfer',fmtDate(sd)],['Sale price',sp?money(sp):''],
+   ['Instrument',[a.instr_type,a.instru_no].filter(Boolean).join(' ')],['Tax sale',a.tax_sale],['Drainage district',a.DRAINAGE_DISTRICT],['Fire district',a.FIRE_PROT_DISTRICT],['School district',a.SCHOOL_DISTRICT]]};
+}
+
+function analyze(f,src,note){
+ const run=++runId;
+ const rec=src&&src.key?normalize(src,f):{kind:src&&src.kind||'point',parish:src&&src.parish||'',id:src&&src.id||'',addr:'',owner:'',fields:[]};
+ rec.acres=acresOf(f);
+ cur={f,rec,res:{},run};
+ hiLayer.clearLayers();
+ if(f.geometry.type==='Point'){const c=f.geometry.coordinates;L.circleMarker([c[1],c[0]],{radius:8,color:'#fff',weight:2,fillColor:'#e8571a',fillOpacity:1}).addTo(hiLayer)}
+ else L.geoJSON(f,{style:{color:'#e8571a',weight:3.5,fillColor:'#e8571a',fillOpacity:.1},interactive:false}).addTo(hiLayer);
+ setTab('report');
+ renderReport(note);
+ checkFlood(run);checkElev(run);checkWet(run);checkSoil(run);
+}
+
+function renderReport(note){
+ const r=cur.rec,c=center(cur.f);
+ const title=r.acres!=null?`${fmt(r.acres,r.acres<10?2:1)} acres`:'Point check';
+ const kicker=[r.parish||(r.kind==='drawn'?'Drawn tract':'No public parcel here'),r.id&&r.kind==='parcel'?(r.srcKey==='stp'?'Assessment ':'Parcel ')+r.id:''].filter(Boolean).join(' · ');
+ $('#p-report').innerHTML=`
+  <div class="kicker">${esc(kicker)}</div>
+  <h2>${esc(title)}</h2>
+  ${r.addr?`<p class="addr">${esc(r.addr)}</p>`:''}
+  ${r.owner?`<p class="addr" id="ownerLine">Owner: ${esc(r.owner)}</p>`:'<p class="addr" id="ownerLine"></p>'}
+  ${note?`<p class="note">${esc(note)}</p>`:''}
+  <div class="chips" id="chips"></div>
+  <div class="actions">
+   <button class="btn pri" data-act="save">Save tract</button>
+   <button class="btn" data-act="copy">Copy summary</button>
+   ${r.kind==='point'?'<button class="btn" data-act="draw">Draw tract here</button>':''}
+  </div>
+  <section class="blk"><h3>Flood zone</h3><div id="b-flood"><p class="wait">Checking FEMA flood maps…</p></div></section>
+  <section class="blk"><h3>Ground elevation</h3><div id="b-elev"><p class="wait">Sampling USGS elevation…</p></div></section>
+  <section class="blk"><h3>Wetlands</h3><div id="b-wet"><p class="wait">Checking the National Wetlands Inventory…</p></div></section>
+  <section class="blk"><h3>Soil</h3><div id="b-soil"><p class="wait">Looking up USDA soil survey…</p></div></section>
+  <section class="blk"><h3>Parcel record</h3><div id="b-rec"></div></section>`;
+ renderChips();renderRecord();
+}
+
+function chip(state,title,sub){const tag={ok:'Fits',flag:'Check',wait:'…',na:''}[state];return`<div class="chip ${state}"><i>${tag}</i><b>${esc(title)}</b><span>${esc(sub)}</span></div>`}
+function renderChips(){
+ if(!cur)return;const r=cur.rec,x=cur.res,out=[];
+ if(r.acres==null)out.push(chip('na','Size —','Pick a parcel or draw a tract'));
+ else if(r.acres<crit.minAc)out.push(chip('flag',fmt(r.acres,1)+' ac',`Under ${crit.minAc} ac; could pair with neighbors`));
+ else if(r.acres>crit.maxAc)out.push(chip('flag',fmt(r.acres,1)+' ac',`Over ${crit.maxAc} ac`));
+ else out.push(chip('ok',fmt(r.acres,1)+' ac',`In your ${crit.minAc}–${crit.maxAc} ac range`));
+ const fl=x.flood;
+ if(!fl)out.push(chip('wait','Flood','Checking'));else if(fl.err)out.push(chip('na','Flood ?',fl.err==='unmapped'?'Not on FEMA maps':'FEMA unreachable'));
+ else{const worst=Math.max(fl.pct,fl.prePct||0),bad=worst>crit.maxFlood||fl.floodway;out.push(chip(bad?'flag':'ok',`${fmt(fl.pct)}% flood zone`,fl.floodway?'Includes floodway':`${fl.source==='preliminary'?'Preliminary map · ':''}limit ${crit.maxFlood}%`))}
+ const el=x.elev;
+ if(!el)out.push(chip('wait','Elevation','Sampling'));else if(el.err)out.push(chip('na','Elevation ?','USGS unreachable'));
+ else out.push(chip(el.max>=crit.minElev?'ok':'flag',`High ground ${fmt(el.max)} ft`,`Low ${fmt(el.min)} ft · want ≥ ${crit.minElev}`));
+ const w=x.wet;
+ if(!w)out.push(chip('wait','Wetlands','Checking'));else if(w.err)out.push(chip('na','Wetlands ?','NWI unreachable'));
+ else out.push(chip(w.pct>crit.maxWet?'flag':'ok',`${fmt(w.pct)}% wetlands`,`Limit ${crit.maxWet}%`));
+ const el2=$('#chips');if(el2)el2.innerHTML=out.join('');
+}
+const setBlock=(id,html)=>{const e=$('#'+id);if(e)e.innerHTML=html};
+
+function zoneName(z){
+ const fz=(z.FLD_ZONE||'').trim(),st=(z.ZONE_SUBTY||'').toUpperCase();
+ if(st.includes('FLOODWAY'))return fz+' floodway';
+ if(fz==='X'&&st.includes('0.2'))return'Shaded X (500-yr)';
+ if(fz==='X')return'X (minimal risk)';
+ if(/^A|^V/.test(fz))return fz+' (100-yr)';
+ if(fz==='D')return'D (undetermined)';
+ return fz||'Unknown';
+}
+async function floodFrom(src,f){
+ const isPt=f.geometry.type==='Point',base={...geomParam(f),inSR:4326,spatialRel:'esriSpatialRelIntersects'};
+ const [zones,sfha]=await Promise.all([
+  query(src.url,{...base,where:'1=1',outFields:'FLD_ZONE,ZONE_SUBTY,SFHA_TF,STATIC_BFE,V_DATUM,DFIRM_ID',returnGeometry:false},25000),
+  isPt?null:query(src.url,{...base,where:"SFHA_TF='T'",outFields:'FLD_ZONE,ZONE_SUBTY,STATIC_BFE',returnGeometry:true,outSR:4326,maxAllowableOffset:0.00001},30000)
+ ]);
+ const zs=(zones.features||[]).map(z=>z.attributes);
+ if(!zs.length)return{src,n:0};
+ const names=[...new Set(zs.map(zoneName))];
+ const bfes=zs.map(z=>num(z.STATIC_BFE)).filter(v=>v!=null&&v>-9000);
+ const datum=(zs.find(z=>z.V_DATUM&&num(z.STATIC_BFE)>-9000)||{}).V_DATUM||'';
+ let pct,ac=null,floodway=false;
+ if(isPt){pct=zs.some(z=>z.SFHA_TF==='T')?100:0;floodway=zs.some(z=>/FLOODWAY/i.test(z.ZONE_SUBTY||''))}
+ else{const fs=toFeatures(sfha);ac=overlapAcres(f,fs);pct=cur.rec.acres?Math.min(100,ac/cur.rec.acres*100):0;
+  floodway=fs.some(x=>/FLOODWAY/i.test(x.properties.ZONE_SUBTY||'')&&overlapAcres(f,[x])>0.01)}
+ return{src,n:zs.length,pct,ac,zones:names,floodway,bfe:bfes.length?Math.max(...bfes):null,datum};
+}
+async function checkFlood(run){
+ const f=cur.f,isPt=f.geometry.type==='Point';
+ const res=await Promise.allSettled(FLOOD_SRC.map(s=>floodFrom(s,f)));
+ if(run!==runId)return;
+ const ok=res.filter(r=>r.status==='fulfilled').map(r=>r.value);
+ const eff=ok.find(r=>r.src.key==='eff'&&r.n),pre=ok.find(r=>r.src.key==='pre'&&r.n);
+ const main=eff||pre;
+ if(!main){
+  if(ok.length===0){const m=res[0].reason&&res[0].reason.message;cur.res.flood={err:m||'unreachable'};setBlock('b-flood',`<p class="muted">Couldn't reach FEMA (${esc(m)}). Try again in a minute.</p>`)}
+  else{cur.res.flood={err:'unmapped'};setBlock('b-flood','<p>Neither FEMA\'s official nor its preliminary flood maps cover this spot. Check the FEMA flood map link and ask the parish floodplain office.</p>')}
+  renderChips();return;
+ }
+ cur.res.flood={pct:main.pct,ac:main.ac,zones:main.zones,floodway:main.floodway,bfe:main.bfe,datum:main.datum,source:main.src.name,prePct:eff&&pre?pre.pct:null};
+ const c=center(f),label=main.src.key==='pre'?'FEMA\'s preliminary maps':'FEMA\'s official maps';
+ let h='';
+ if(isPt)h+=`<p>On ${label}, this point is in <b>${esc(main.zones.join(', '))}</b>.</p>`;
+ else h+=`<p><b>${fmt(main.pct)}%</b> of the tract (${fmt(main.ac,1)} ac) is in the 100-year floodplain on ${label}.</p><p>Zones touching it: ${esc(main.zones.join(', '))}.</p>`;
+ if(main.src.key==='pre')h+='<p class="note">St. Tammany\'s official flood maps aren\'t in FEMA\'s digital database. These preliminary maps are FEMA\'s newer study and are what lenders and the parish are moving to. Confirm the current official zone with the parish floodplain office or an elevation certificate.</p>';
+ if(eff&&pre&&Math.abs(pre.pct-eff.pct)>=1)h+=`<p>FEMA's newer preliminary maps put <b>${fmt(pre.pct)}%</b> of this land in the floodplain. Those will likely become official.</p>`;
+ if(main.floodway)h+='<p class="over">Part of this land is in a regulatory floodway. Building there is close to impossible.</p>';
+ if(main.bfe!=null)h+=`<p>Base flood elevation: <b>${fmt(main.bfe,1)} ft</b>${main.datum?' ('+esc(main.datum)+')':''}. Homes in the flood zone must be built above it.</p>`;
+ h+='<p class="note">FEMA maps lag reality. Before buying, get a surveyor\'s elevation certificate and ask the parish floodplain office how far above base flood elevation it requires you to build.</p>';
+ if(c)h+=`<div class="links"><a href="https://msc.fema.gov/portal/search?AddressQuery=${c[0].toFixed(6)}%2C${c[1].toFixed(6)}" target="_blank" rel="noopener">FEMA flood map ↗</a></div>`;
+ setBlock('b-flood',h);
+ renderChips();renderElevNote();
+}
+
+function samplePts(f){
+ if(f.geometry.type==='Point')return[f.geometry.coordinates];
+ const bb=turf.bbox(f),n=7,pts=[];
+ for(let i=0;i<n;i++)for(let j=0;j<n;j++){const p=[bb[0]+(i+.5)*(bb[2]-bb[0])/n,bb[1]+(j+.5)*(bb[3]-bb[1])/n];try{if(turf.booleanPointInPolygon(turf.point(p),f))pts.push(p)}catch(e){}}
+ let out=pts;if(pts.length>18){const step=pts.length/18;out=Array.from({length:18},(_,k)=>pts[Math.floor(k*step)])}
+ try{out.push(turf.pointOnFeature(f).geometry.coordinates)}catch(e){}
+ return out;
+}
+async function checkElev(run){
+ const pts=samplePts(cur.f),vals=[];
+ for(let i=0;i<pts.length;i+=5){
+  const batch=await Promise.all(pts.slice(i,i+5).map(p=>getJSON(`${EPQS}?x=${p[0]}&y=${p[1]}&wkid=4326&units=Feet&includeDate=false`,{},15000).then(j=>{const v=num(j.value);return v!=null&&v>-1000?{p,v}:null}).catch(()=>null)));
+  if(run!==runId)return;vals.push(...batch.filter(Boolean));
+ }
+ if(!vals.length){cur.res.elev={err:'no data'};setBlock('b-elev','<p class="muted">USGS elevation service didn\'t answer. Try again shortly.</p>');renderChips();return}
+ const v=vals.map(x=>x.v),min=Math.min(...v),max=Math.max(...v),avg=v.reduce((a,b)=>a+b,0)/v.length;
+ const hp=vals.find(x=>x.v===max);
+ cur.res.elev={min,max,avg,n:vals.length};
+ L.circleMarker([hp.p[1],hp.p[0]],{radius:7,color:'#fff',weight:2,fillColor:'#1f3d2d',fillOpacity:1}).bindTooltip(`High ground ≈ ${fmt(max)} ft`,{className:'hg-tip'}).addTo(hiLayer);
+ setBlock('b-elev',(vals.length>1?`<p>Ground runs <b>${fmt(min)}–${fmt(max)} ft</b> above sea level (average ${fmt(avg)} ft) across ${vals.length} sample points. The highest sample is marked on the map.</p>`
+  :`<p>Ground here is about <b>${fmt(max)} ft</b> above sea level.</p>`)+'<div id="elevNote"></div><p class="note">From USGS lidar-based elevation (NAVD88), accurate to roughly ±2 ft. Turn on "Low ground" or "2-ft contours" in Layers to see where the high spots are.</p>');
+ renderChips();renderElevNote();
+}
+function renderElevNote(){
+ const el=cur&&cur.res.elev,fl=cur&&cur.res.flood,box=$('#elevNote');
+ if(!box||!el||el.err||!fl||fl.bfe==null)return;
+ const d=el.max-fl.bfe;
+ box.innerHTML=`<p>High ground sits <b>${fmt(Math.abs(d),1)} ft ${d>=0?'above':'below'}</b> the base flood elevation${d<2?'. Expect fill or a raised foundation':''}.</p>`;
+}
+
+async function checkWet(run){
+ const f=cur.f,isPt=f.geometry.type==='Point';
+ try{
+  const j=await query(NWI+'/0',{...geomParam(f),inSR:4326,spatialRel:'esriSpatialRelIntersects',where:'1=1',outFields:'WETLAND_TYPE,ATTRIBUTE',returnGeometry:!isPt,outSR:4326,maxAllowableOffset:0.00001},25000);
+  if(run!==runId)return;
+  const fs=toFeatures(j);let pct=0,types={};
+  if(isPt){pct=fs.length?100:0;fs.forEach(x=>types[x.properties.WETLAND_TYPE||'Wetland']=0)}
+  else{let tot=0;fs.forEach(x=>{const a=overlapAcres(f,[x]);if(a>0.005){const t=x.properties.WETLAND_TYPE||'Wetland';types[t]=(types[t]||0)+a;tot+=a}});pct=cur.rec.acres?Math.min(100,tot/cur.rec.acres*100):0}
+  cur.res.wet={pct,types};
+  const list=Object.entries(types).sort((a,b)=>b[1]-a[1]);
+  let h=isPt?(fs.length?`<p>This point is mapped as <b>${esc(list.map(t=>t[0]).join(', '))}</b>.</p>`:'<p>No wetlands mapped at this point.</p>')
+   :(list.length?`<p><b>${fmt(pct)}%</b> of the tract is mapped as wetlands:</p><table class="kv">${list.map(t=>`<tr><td>${esc(t[0])}</td><td>${fmt(t[1],1)} ac</td></tr>`).join('')}</table>`:'<p>No wetlands mapped on this tract.</p>');
+  h+='<p class="note">This is a screening map. Before clearing or filling low, wet areas, get a wetland delineation; the Army Corps of Engineers (New Orleans District) decides what is regulated.</p>';
+  setBlock('b-wet',h);
+ }catch(e){if(run!==runId)return;cur.res.wet={err:e.message};setBlock('b-wet',`<p class="muted">Couldn't reach the wetlands service (${esc(e.message)}).</p>`)}
+ renderChips();
+}
+
+async function sda(sql){const j=await getJSON(SDA,{method:'POST',body:new URLSearchParams({query:sql,format:'JSON+COLUMNNAME'})},20000);const t=j.Table||[];if(t.length<2)return[];const h=t[0];return t.slice(1).map(r=>Object.fromEntries(h.map((k,i)=>[k,r[i]])))}
+async function checkSoil(run){
+ let c;try{c=turf.pointOnFeature(cur.f).geometry.coordinates}catch(e){c=null}
+ if(!c){setBlock('b-soil','<p class="muted">No location.</p>');return}
+ try{
+  const rows=await sda(`SELECT TOP 3 mu.muname, c.compname, c.comppct_r, c.drainagecl, c.hydgrp, c.cokey FROM mapunit mu INNER JOIN component c ON c.mukey=mu.mukey WHERE mu.mukey IN (SELECT * FROM SDA_Get_Mukey_from_intersection_with_WktWgs84('point(${c[0].toFixed(6)} ${c[1].toFixed(6)})')) AND c.majcompflag='Yes' ORDER BY c.comppct_r DESC`);
+  if(run!==runId)return;
+  if(!rows.length){setBlock('b-soil','<p>No soil survey data at this spot.</p>');return}
+  const r=rows[0];let flood='';
+  try{const fr=await sda(`SELECT TOP 1 flodfreqcl FROM comonth WHERE cokey='${String(r.cokey).replace(/\D/g,'')}' AND flodfreqcl IS NOT NULL ORDER BY CASE flodfreqcl WHEN 'Very frequent' THEN 1 WHEN 'Frequent' THEN 2 WHEN 'Occasional' THEN 3 WHEN 'Rare' THEN 4 WHEN 'Very rare' THEN 5 ELSE 6 END`);flood=fr[0]?fr[0].flodfreqcl:''}catch(e){}
+  if(run!==runId)return;
+  cur.res.soil={name:r.muname,drain:r.drainagecl,hyd:r.hydgrp,flood};
+  const poor=/poorly/i.test(r.drainagecl||'')&&!/moderately well|somewhat poorly/i.test(r.drainagecl||'');
+  setBlock('b-soil',`<p>Near the middle of the tract: <b>${esc(r.muname)}</b>.</p><table class="kv">
+   <tr><td>Drainage</td><td>${esc(r.drainagecl||'—')}</td></tr>
+   <tr><td>Runoff group</td><td>${esc(r.hydgrp||'—')}</td></tr>
+   ${flood?`<tr><td>Soil flooding frequency</td><td>${esc(flood)}</td></tr>`:''}</table>
+   ${poor?'<p class="note">Poorly drained soil usually means more fill for house pads and driveways, and possibly a raised (mound) septic system. Ask the parish health unit about septic before you buy.</p>':''}
+   <div class="links"><a href="https://websoilsurvey.nrcs.usda.gov/app/" target="_blank" rel="noopener">Web Soil Survey ↗</a></div>`);
+ }catch(e){if(run!==runId)return;setBlock('b-soil',`<p class="muted">Couldn't reach the USDA soil service (${esc(e.message)}).</p>`)}
+}
+
+function renderRecord(){
+ const r=cur.rec,c=center(cur.f);
+ const rows=(r.fields||[]).filter(x=>x[1]!=null&&String(x[1]).trim()!=='');
+ const links=[];
+ if(c)links.push(`<a href="https://www.google.com/maps/search/?api=1&query=${c[0].toFixed(6)},${c[1].toFixed(6)}" target="_blank" rel="noopener">Google Maps ↗</a>`);
+ if(r.srcKey==='tangi')links.push(r.link?`<a href="${esc(/^https?:\/\//i.test(r.link)?r.link:'https://'+r.link)}" target="_blank" rel="noopener">Assessor record ↗</a>`:`<a href="https://search.tangiassessor.com/" target="_blank" rel="noopener">Tangipahoa assessor ↗</a>`);
+ else if(r.srcKey==='stp')links.push(`<a href="https://www.stpao.org/" target="_blank" rel="noopener">St. Tammany assessor ↗</a>`);
+ else links.push(`<a href="https://www.stpao.org/" target="_blank" rel="noopener">St. Tammany assessor ↗</a>`,`<a href="https://search.tangiassessor.com/" target="_blank" rel="noopener">Tangipahoa assessor ↗</a>`,`<a href="https://www.washingtonparishassessor.org/" target="_blank" rel="noopener">Washington assessor ↗</a>`);
+ let h=rows.length?`<table class="kv">${rows.map(x=>`<tr><td>${esc(x[0])}</td><td>${esc(x[1])}</td></tr>`).join('')}</table>`
+  :(r.kind==='parcel'?'<p class="muted">No details in the map data.</p>':`<p class="muted">${r.kind==='drawn'?'You drew this tract, so there\'s no parcel record attached.':'No St. Tammany or Tangipahoa parcel at this spot. Washington Parish parcel maps are subscription-only, so outline the land with Draw tract.'}</p>`);
+ if(r.srcKey==='stp'&&!r.owner)h+='<p class="note" id="stpNote">St. Tammany\'s free map data leaves out owner names and sale history. Search assessment # '+esc(r.assess||r.id)+' on the assessor\'s site.</p>';
+ if(r.srcKey==='tangi'&&r.saleDate&&r.salePrice&&r.acres)h+=`<p style="margin-top:8px">Last sold ${esc(fmtDate(r.saleDate))} for ${money(r.salePrice)} (${money(r.salePrice/r.acres)} per acre). Sale price may cover more than one parcel.</p>`;
+ h+=`<div class="links">${links.join('')}</div>`;
+ setBlock('b-rec',h);
+}
+/* ---------- click / select ---------- */
+async function selectAt(ll){
+ const run=++runId;setTab('report');
+ $('#p-report').innerHTML='<p class="wait">Looking up the parcel…</p>';
+ hiLayer.clearLayers();L.circleMarker(ll,{radius:6,color:'#e8571a',weight:3,fill:false}).addTo(hiLayer);
+ const p={geometry:JSON.stringify({x:ll.lng,y:ll.lat,spatialReference:{wkid:4326}}),geometryType:'esriGeometryPoint',inSR:4326,spatialRel:'esriSpatialRelIntersects',outFields:'*',returnGeometry:true,outSR:4326};
+ const res=await Promise.allSettled(SRC.map(s=>query(s.url,p,15000)));
+ if(run!==runId)return;
+ for(let i=0;i<res.length;i++){if(res[i].status==='fulfilled'){const fs=toFeatures(res[i].value).filter(f=>f.geometry);if(fs.length){analyze(fs[0],SRC[i]);return}}}
+ const failed=res.map((r,i)=>r.status==='rejected'?SRC[i].parish:null).filter(Boolean);
+ analyze({type:'Feature',properties:{},geometry:{type:'Point',coordinates:[ll.lng,ll.lat]}},{kind:'point'},failed.length?`Couldn't reach ${failed.join(' and ')} parcel data right now.`:'');
+}
+map.on('click',e=>{if(draw){addPt(e.latlng);return}if(!$('#layers').hidden){$('#layers').hidden=true;$('#bLayers').setAttribute('aria-pressed','false')}selectAt(e.latlng)});
+
+/* ---------- search ---------- */
+$('#searchForm').addEventListener('submit',async e=>{
+ e.preventDefault();const q=$('#q').value.trim();if(!q)return;
+ const m=q.match(/^\s*(-?\d{1,3}\.\d+)\s*[, ]\s*(-?\d{1,3}\.\d+)\s*$/);
+ if(m){const ll=L.latLng(+m[1],+m[2]);map.setView(ll,16);selectAt(ll);return}
+ try{
+  const j=await getJSON(GEO+'?'+new URLSearchParams({SingleLine:q,f:'json',maxLocations:1,location:'-90.2,30.6',outFields:'Match_addr'}),{},12000);
+  const c=j.candidates&&j.candidates[0];if(!c){toast('No match for that search');return}
+  const ll=L.latLng(c.location.y,c.location.x);map.setView(ll,c.score>90&&/\d/.test(q)?17:14);
+  if(/\d/.test(q))selectAt(ll);else toast(c.address);
+ }catch(err){toast('Search failed: '+err.message)}
+});
+
+/* ---------- draw tract ---------- */
+let draw=null;
+function startDraw(){
+ if(draw)return;
+ draw={pts:[],line:L.polyline([],{color:'#e8571a',weight:3,dashArray:'6 6'}).addTo(map),poly:L.polygon([],{color:'#e8571a',weight:0,fillOpacity:.15}).addTo(map),marks:L.layerGroup().addTo(map)};
+ map.doubleClickZoom.disable();$('#drawbar').hidden=false;$('#bDraw').setAttribute('aria-pressed','true');updDraw();
+}
+function addPt(ll){draw.pts.push(ll);L.circleMarker(ll,{radius:4,color:'#fff',weight:2,fillColor:'#e8571a',fillOpacity:1}).addTo(draw.marks);updDraw()}
+function updDraw(){
+ draw.line.setLatLngs(draw.pts);draw.poly.setLatLngs(draw.pts);
+ let msg='Click the corners of the tract';
+ if(draw.pts.length>=3){const f=drawnFeature();msg=`${fmt(acresOf(f),1)} acres so far`}else if(draw.pts.length)msg=`${draw.pts.length} corner${draw.pts.length>1?'s':''}; keep clicking`;
+ $('#drawMsg').textContent=msg;
+}
+function drawnFeature(){const c=draw.pts.map(p=>[p.lng,p.lat]);c.push(c[0]);return turf.polygon([c])}
+function endDraw(){map.removeLayer(draw.line);map.removeLayer(draw.poly);map.removeLayer(draw.marks);draw=null;map.doubleClickZoom.enable();$('#drawbar').hidden=true;$('#bDraw').setAttribute('aria-pressed','false')}
+function finishDraw(){
+ if(!draw)return;
+ const n=draw.pts.length;if(n>1&&draw.pts[n-1].distanceTo(draw.pts[n-2])<1)draw.pts.pop();
+ if(draw.pts.length<3){toast('Click at least three corners');return}
+ const f=drawnFeature();endDraw();analyze(f,{kind:'drawn',parish:'Drawn tract',id:'Drawn '+new Date().toLocaleDateString('en-US')});
+}
+$('#bDraw').onclick=()=>draw?endDraw():startDraw();
+$('#dUndo').onclick=()=>{if(!draw||!draw.pts.length)return;draw.pts.pop();draw.marks.clearLayers();draw.pts.forEach(p=>L.circleMarker(p,{radius:4,color:'#fff',weight:2,fillColor:'#e8571a',fillOpacity:1}).addTo(draw.marks));updDraw()};
+$('#dDone').onclick=finishDraw;$('#dCancel').onclick=endDraw;
+map.on('dblclick',()=>{if(draw)finishDraw()});
+
+/* ---------- criteria ---------- */
+const CK=[['cMinAc','minAc'],['cMaxAc','maxAc'],['cMaxPrice','maxPrice'],['cMaxFlood','maxFlood'],['cMinElev','minElev'],['cMaxWet','maxWet']];
+function critLabel(){$('#bCrit').textContent=`${crit.minAc}–${crit.maxAc} ac`}
+$('#bCrit').onclick=()=>{CK.forEach(([id,k])=>$('#'+id).value=crit[k]);$('#critModal').hidden=false;$('#cMinAc').focus()};
+$('#cClose').onclick=()=>$('#critModal').hidden=true;
+$('#cReset').onclick=()=>CK.forEach(([id,k])=>$('#'+id).value=DEF[k]);
+$('#cSave').onclick=()=>{CK.forEach(([id,k])=>{const v=num($('#'+id).value);if(v!=null)crit[k]=v});store.set('hg.crit',crit);$('#critModal').hidden=true;critLabel();renderChips();renderSaved();toast('Criteria saved')};
+critLabel();
+
+/* ---------- copy summary ---------- */
+function summaryText(){
+ const r=cur.rec,x=cur.res,c=center(cur.f),L2=[];
+ L2.push([r.parish||'Location',r.kind==='parcel'&&r.id?'parcel '+r.id:'',r.acres!=null?fmt(r.acres,1)+' acres':''].filter(Boolean).join(' · '));
+ if(r.addr)L2.push(r.addr);if(r.owner)L2.push('Owner: '+r.owner);
+ if(x.flood&&!x.flood.err)L2.push(`Flood: ${fmt(x.flood.pct)}% in 100-yr zone${x.flood.zones.length?' ('+x.flood.zones.join(', ')+')':''}${x.flood.floodway?', includes floodway':''}`);
+ if(x.elev&&!x.elev.err)L2.push(`Ground: ${fmt(x.elev.min)}–${fmt(x.elev.max)} ft`);
+ if(x.wet&&!x.wet.err)L2.push(`Wetlands: ${fmt(x.wet.pct)}%`);
+ if(x.soil)L2.push(`Soil: ${x.soil.name}${x.soil.drain?', '+x.soil.drain:''}`);
+ if(c)L2.push(`Map: https://www.google.com/maps/search/?api=1&query=${c[0].toFixed(6)},${c[1].toFixed(6)}`);
+ return L2.join('\n');
+}
+async function copySummary(){
+ const t=summaryText();
+ try{await navigator.clipboard.writeText(t);toast('Summary copied. Paste it in the family text')}
+ catch(e){$('#copyText').value=t;$('#copyModal').hidden=false;$('#copyText').select()}
+}
+$('#copyClose').onclick=()=>$('#copyModal').hidden=true;
+
+/* ---------- saved tracts ---------- */
+const STATUS=['Watching','Want to visit','Visited','Contacted owner','Offer','Pass'];
+function keyOf(r,f){return r.kind==='parcel'?r.parish+'|'+r.id:'pt|'+(center(f)||[0,0]).map(v=>v.toFixed(5)).join(',')}
+function saveCurrent(){
+ if(!cur)return;const r=cur.rec,x=cur.res,k=keyOf(r,cur.f);
+ let feat=cur.f;try{if(feat.geometry.type!=='Point')feat=turf.simplify(feat,{tolerance:0.00001})}catch(e){}
+ const item={k,label:r.addr||(r.kind==='parcel'?`${r.parish} ${r.id}`:r.id||'Point'),parish:r.parish,id:r.id,srcKey:r.srcKey||'',kind:r.kind,owner:r.owner||'',addr:r.addr||'',acres:r.acres,
+  flood:x.flood&&!x.flood.err?x.flood.pct:null,floodway:!!(x.flood&&x.flood.floodway),elevMin:x.elev&&!x.elev.err?x.elev.min:null,elevMax:x.elev&&!x.elev.err?x.elev.max:null,
+  wet:x.wet&&!x.wet.err?x.wet.pct:null,soil:x.soil?x.soil.name+(x.soil.drain?', '+x.soil.drain:''):'',center:center(cur.f),feature:feat,price:'',status:'Watching',notes:'',added:new Date().toISOString()};
+ const i=saved.findIndex(s=>s.k===k);
+ if(i>=0){const o=saved[i];item.price=o.price;item.status=o.status;item.notes=o.notes;item.added=o.added;saved[i]=item;toast('Saved tract updated')}
+ else{saved.unshift(item);toast('Saved')}
+ store.set('hg.saved',saved);renderSaved();
+}
+function renderSaved(){
+ $('#nSaved').textContent=saved.length;
+ savedLayer.clearLayers();
+ saved.forEach(s=>{if(!s.feature)return;const lay=s.feature.geometry.type==='Point'?L.circleMarker([s.center[0],s.center[1]],{radius:6,color:'#1d9e5a',weight:3,fill:false}):L.geoJSON(s.feature,{style:{color:'#29c26f',weight:2.5,dashArray:'5 5',fillOpacity:0},interactive:false});lay.addTo(savedLayer)});
+ if(!saved.length){$('#savedList').innerHTML='<p class="muted">Nothing saved yet. Open a report and choose Save tract.</p>';return}
+ $('#savedList').innerHTML=saved.map(s=>{
+  const p=num(s.price),ppa=p&&s.acres?p/s.acres:null,over=p&&p>crit.maxPrice;
+  return`<article class="card" data-k="${esc(s.k)}">
+   <div class="ct"><b>${esc(s.label)}</b><span>${esc(s.parish)} · ${fmt(s.acres,1)} ac</span></div>
+   <div class="cm">Flood ${fmt(s.flood)}%${s.floodway?' (floodway)':''} · High ground ${fmt(s.elevMax)} ft · Wetlands ${fmt(s.wet)}%${s.owner?`<br><span class="muted">Owner: ${esc(s.owner)}</span>`:''}</div>
+   <div class="row2"><label class="f">Asking price<input data-f="price" inputmode="numeric" value="${esc(s.price)}" placeholder="$"></label>
+   <label class="f">Status<select data-f="status">${STATUS.map(o=>`<option ${o===s.status?'selected':''}>${o}</option>`).join('')}</select></label></div>
+   ${ppa?`<div class="ppa">${money(ppa)} per acre${over?` · <span class="over">over your ${money(crit.maxPrice)} budget</span>`:''}</div>`:''}
+   <textarea data-f="notes" placeholder="Notes: road access, utilities, who to call, visit date">${esc(s.notes)}</textarea>
+   <div class="cb"><button data-a="zoom">Show on map</button><button data-a="open">Re-check</button><button data-a="del">Remove</button></div></article>`}).join('');
+}
+const findSaved=el=>{const c=el.closest('.card');return c?saved.find(s=>s.k===c.dataset.k):null};
+let saveT;
+$('#savedList').addEventListener('input',e=>{const s=findSaved(e.target),f=e.target.dataset.f;if(!s||!f)return;s[f]=e.target.value;clearTimeout(saveT);saveT=setTimeout(()=>{store.set('hg.saved',saved);if(f!=='notes')renderSaved()},f==='notes'?400:900)});
+$('#savedList').addEventListener('click',e=>{
+ const b=e.target.closest('button[data-a]');if(!b)return;const s=findSaved(b);if(!s)return;
+ if(b.dataset.a==='zoom'){if(s.feature&&s.feature.geometry.type!=='Point')map.fitBounds(L.geoJSON(s.feature).getBounds(),{maxZoom:17,padding:[30,30]});else map.setView(s.center,16)}
+ if(b.dataset.a==='open'){const src=SRC.find(x=>x.key===s.srcKey);map.fitBounds(s.feature.geometry.type==='Point'?L.latLngBounds([s.center,s.center]):L.geoJSON(s.feature).getBounds(),{maxZoom:17,padding:[30,30]});analyze(s.feature,src||{kind:s.kind,parish:s.parish,id:s.id})}
+ if(b.dataset.a==='del'){if(b.dataset.armed){saved=saved.filter(x=>x!==s);store.set('hg.saved',saved);renderSaved()}else{b.dataset.armed='1';b.textContent='Tap again to remove';setTimeout(()=>{if(b.isConnected){delete b.dataset.armed;b.textContent='Remove'}},3000)}}
+});
+function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
+$('#bCsv').onclick=()=>{
+ if(!saved.length){toast('Nothing saved yet');return}
+ const cols=['Label','Parish','Parcel','Acres','Address','Owner','Flood zone %','Floodway','Low ground ft','High ground ft','Wetlands %','Soil','Asking price','Price per acre','Status','Notes','Latitude','Longitude','Map link'];
+ const q=v=>{const s=String(v??'');return/[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
+ const rows=saved.map(s=>{const p=num(s.price);return[s.label,s.parish,s.kind==='parcel'?s.id:'',s.acres?s.acres.toFixed(2):'',s.addr,s.owner,s.flood!=null?Math.round(s.flood):'',s.floodway?'Yes':'',s.elevMin!=null?Math.round(s.elevMin):'',s.elevMax!=null?Math.round(s.elevMax):'',s.wet!=null?Math.round(s.wet):'',s.soil,p||'',p&&s.acres?Math.round(p/s.acres):'',s.status,s.notes,s.center?s.center[0].toFixed(6):'',s.center?s.center[1].toFixed(6):'',s.center?`https://www.google.com/maps/search/?api=1&query=${s.center[0].toFixed(6)},${s.center[1].toFixed(6)}`:'']});
+ download('higher-ground-tracts.csv',[cols,...rows].map(r=>r.map(q).join(',')).join('\n'),'text/csv');
+};
+$('#bExport').onclick=()=>{if(!saved.length){toast('Nothing saved yet');return}download('higher-ground-saved.json',JSON.stringify({app:'higher-ground',version:1,exported:new Date().toISOString(),items:saved}),'application/json')};
+$('#importFile').addEventListener('change',async e=>{
+ const file=e.target.files[0];if(!file)return;
+ try{const j=JSON.parse(await file.text());const items=Array.isArray(j.items)?j.items:[];let added=0;
+  items.forEach(it=>{if(!it||!it.k)return;const o=saved.find(s=>s.k===it.k);if(!o){saved.push(it);added++}else{if(!o.price&&it.price)o.price=it.price;if(it.notes&&it.notes!==o.notes&&!o.notes.includes(it.notes))o.notes=(o.notes?o.notes+'\n— ':'')+it.notes}});
+  store.set('hg.saved',saved);renderSaved();toast(`Imported ${added} new tract${added===1?'':'s'}`)}
+ catch(err){toast('That file could not be read')}
+ e.target.value='';
+});
+
+/* ---------- find tracts ---------- */
+const KNOWN=[1/43560,1/ACRE*1];
+async function areaFactor(s,oid){
+ if(s.fac)return s.fac;
+ try{const j=await query(s.url,{objectIds:oid,outFields:'*',returnGeometry:true,outSR:4326},15000);const f=toFeatures(j)[0];const a=num(f&&f.properties[s.area]);
+  if(f&&f.geometry&&a){let r=acresOf(f)/a;const k=KNOWN.find(k=>Math.abs(r/k-1)<.15);s.fac=k||r;return s.fac}}catch(e){}
+ return 1/43560;
+}
+async function pagedQuery(url,p,maxPages){
+ const rows=[];let off=0,more=true,pages=0,paging=true;
+ while(more&&pages<maxPages){
+  let j;
+  try{j=await query(url,paging?{...p,resultOffset:off,resultRecordCount:2000,orderByFields:'OBJECTID'}:p,30000)}
+  catch(e){if(paging&&pages===0){paging=false;continue}throw e}
+  const fs=j.features||[];rows.push(...fs.map(f=>f.attributes));more=!!j.exceededTransferLimit;off+=fs.length;pages++;
+  if(!fs.length||!paging)break;
+ }
+ return{rows,truncated:more};
+}
+let findResults=[];
+$('#bFind').onclick=async()=>{
+ const msg=$('#findMsg');
+ if(map.getZoom()<12){msg.textContent='Zoom in to about one town (zoom level 12 or closer), then search.';return}
+ const b=map.getBounds(),env=JSON.stringify({xmin:b.getWest(),ymin:b.getSouth(),xmax:b.getEast(),ymax:b.getNorth(),spatialReference:{wkid:4326}});
+ const lo=$('#fSmall').checked?Math.min(5,crit.minAc):crit.minAc,hi=crit.maxAc;
+ msg.textContent='Searching parcel records…';$('#findList').innerHTML='';resultsLayer.clearLayers();findResults=[];
+ let trunc=false,errs=[];
+ for(const s of SRC){
+  try{
+   const {rows,truncated}=await pagedQuery(s.url,{where:'1=1',geometry:env,geometryType:'esriGeometryEnvelope',inSR:4326,spatialRel:'esriSpatialRelIntersects',outFields:'*',returnGeometry:false},6);
+   trunc=trunc||truncated;if(!rows.length)continue;
+   const fac=await areaFactor(s,rows[0].OBJECTID);
+   const cand=rows.filter(a=>{const ac=num(a[s.area])*fac;return ac>=lo&&ac<=hi}).slice(0,300);
+   for(let i=0;i<cand.length;i+=100){
+    const j=await query(s.url,{objectIds:cand.slice(i,i+100).map(a=>a.OBJECTID).join(','),outFields:'*',returnGeometry:true,outSR:4326,maxAllowableOffset:0.00002},30000);
+    toFeatures(j).filter(f=>f.geometry).forEach(f=>findResults.push({f,s,rec:normalize(s,f),acres:acresOf(f)}));
+   }
+  }catch(e){errs.push(s.parish)}
+ }
+ findResults.sort((a,b)=>b.acres-a.acres);
+ findResults.forEach((r,i)=>L.geoJSON(r.f,{style:{color:'#ff8a3d',weight:2,fillColor:'#ff8a3d',fillOpacity:.12},interactive:false}).addTo(resultsLayer));
+ msg.textContent=(findResults.length?`${findResults.length} tract${findResults.length>1?'s':''} between ${lo} and ${hi} acres in view (outlined orange).`:`No tracts between ${lo} and ${hi} acres in this view.`)
+  +(trunc?' This view has a lot of parcels, so some may be missing; zoom in further for a complete list.':'')+(errs.length?` Couldn't reach ${errs.join(' and ')} records.`:'');
+ $('#findList').innerHTML=findResults.map((r,i)=>`<button class="res" data-i="${i}"><b>${fmt(r.acres,1)}<small>acres</small></b><div><span><strong>${esc(r.rec.parish)}</strong>${r.rec.addr?' · '+esc(r.rec.addr):''}</span><span class="muted">${esc(r.rec.owner||('Parcel '+r.rec.id))}</span></div></button>`).join('');
+};
+$('#findList').addEventListener('click',e=>{const b=e.target.closest('.res');if(!b)return;const r=findResults[+b.dataset.i];map.fitBounds(L.geoJSON(r.f).getBounds(),{maxZoom:17,padding:[30,30]});analyze(r.f,r.s)});
+
+/* ---------- sales (Tangipahoa) ---------- */
+let salesRows=[];
+$('#bSales').onclick=async()=>{
+ const msg=$('#salesMsg'),s=SRC[1];
+ if(map.getZoom()<11){msg.textContent='Zoom in closer (level 11 or more), then search.';return}
+ const yrs=+$('#sYears').value,minAc=+$('#sMin').value,since=new Date();since.setFullYear(since.getFullYear()-yrs);
+ const b=map.getBounds(),geo={geometry:JSON.stringify({xmin:b.getWest(),ymin:b.getSouth(),xmax:b.getEast(),ymax:b.getNorth(),spatialReference:{wkid:4326}}),geometryType:'esriGeometryEnvelope',inSR:4326,spatialRel:'esriSpatialRelIntersects',returnGeometry:false,outFields:'*'};
+ msg.textContent='Searching assessor sales…';$('#salesOut').innerHTML='';
+ let got=null;
+ for(const w of['purchase_price > 0','1=1']){try{got=await pagedQuery(s.url,{...geo,where:w},5);break}catch(e){}}
+ if(!got){msg.textContent="Couldn't reach Tangipahoa sales records right now.";return}
+ const fac=got.rows.length?await areaFactor(s,got.rows[0].OBJECTID):1/43560;
+ salesRows=got.rows.map(a=>({oid:a.OBJECTID,date:toDate(a.transfer_date),price:num(a.purchase_price),acres:num(a[s.area])*fac,owner:a.taxpayer_name||'',addr:a.par_address||'',instr:a.instr_type||''}))
+  .filter(r=>r.date&&r.date>=since&&r.price>=1000&&r.acres>=minAc&&!/BOUNDARY|DONATION|EXCHANGE|PARTITION|CORRECT/i.test(r.instr)).sort((a,b)=>b.date-a.date);
+ if(!salesRows.length){msg.textContent='No qualifying sales in this view. Try a wider area, longer period or smaller minimum, or pan into Tangipahoa Parish.';return}
+ const ppa=salesRows.map(r=>r.price/r.acres).sort((a,b)=>a-b),med=ppa[Math.floor(ppa.length/2)];
+ msg.textContent='';
+ $('#salesOut').innerHTML=`<div class="stat"><div><b>${money(med)}</b><span>median per acre</span></div><div><b>${salesRows.length}</b><span>sales</span></div></div>
+  <div class="scroll"><table class="tbl"><thead><tr><th>Sold</th><th class="n">Acres</th><th class="n">Price</th><th class="n">Per acre</th></tr></thead><tbody>
+  ${salesRows.slice(0,150).map(r=>`<tr data-oid="${esc(r.oid)}" title="${esc([r.owner,r.instr].filter(Boolean).join(' · '))}"><td>${esc(fmtDate(r.date))}</td><td class="n">${fmt(r.acres,1)}</td><td class="n">${money(r.price)}</td><td class="n">${money(r.price/r.acres)}</td></tr>`).join('')}</tbody></table></div>
+  <p class="note">Tap a sale to see it on the map. Watch for outliers: these records include sales with houses on them, one price can cover several parcels, and family transfers can be far below market. Look at the 5–10 closest comparable tracts, not just the median.</p>`;
+};
+$('#salesOut').addEventListener('click',async e=>{
+ const tr=e.target.closest('tr[data-oid]');if(!tr)return;
+ try{const j=await query(SRC[1].url,{objectIds:tr.dataset.oid,outFields:'*',returnGeometry:true,outSR:4326},15000);const f=toFeatures(j)[0];if(!f||!f.geometry)return;map.fitBounds(L.geoJSON(f).getBounds(),{maxZoom:17,padding:[30,30]});analyze(f,SRC[1])}catch(err){toast('Could not load that parcel')}
+});
+
+/* ---------- keyboard ---------- */
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(draw)endDraw();$('#critModal').hidden=true;$('#copyModal').hidden=true;$('#layers').hidden=true;$('#bLayers').setAttribute('aria-pressed','false')}});
+
+emptyReport();renderSaved();
+}
+</script>
+</body>
+</html>
